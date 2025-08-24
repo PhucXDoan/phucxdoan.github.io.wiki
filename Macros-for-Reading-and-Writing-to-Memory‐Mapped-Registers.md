@@ -5,7 +5,7 @@ that need to be configured
 so that peripherals operate
 as the programmer intended.
 
-<p align="center"><kbd><img src="https://github.com/user-attachments/assets/442ecf09-b30c-4947-9a2c-5857f25df32b" width="600px"></kbd></p>&nbsp;
+<p align="center"><kbd><img src="https://github.com/user-attachments/assets/33ff0de9-0574-4f5f-887e-11f46c81af38" width="600px"></kbd></p>&nbsp;
 
 Because registers can contain many fields
 -- each for a specific purpose --
@@ -39,6 +39,7 @@ In this article,
 I'll go over a set of macros
 that I've come up with
 that can make this whole process of modifying registers practically typo-free.
+[:link:](https://gist.github.com/PhucXDoan/414f862b7a2f446acf2ebaafabf6d8d7)
 
 ```c
 CMSIS_SET(
@@ -48,8 +49,6 @@ CMSIS_SET(
     POLYSIZE, 0b10 , // 8-bit polynomial.
 );
 ```
-
-[Here is a bigger example of the `CMSIS_SET` macro being used.](https://gist.github.com/PhucXDoan/414f862b7a2f446acf2ebaafabf6d8d7)
 
 The full glory of macro definitions are as so:
 
@@ -87,7 +86,7 @@ The full glory of macro definitions are as so:
 ```
 
 Before we dig more into how these macros work,
-let's go over some more context
+let's go over some context
 about these registers we're working with.
 
 
@@ -121,16 +120,19 @@ Hence _**RMW**_ for the three parts of _**Read, Modify, Write**_.
 Breaking it down:
 
 1. `bits[4:3]` of the 32-bit value located at the address `0x50023008`
-is the field `POLYSIZE` (as in *"Polynomial Size"*).
+is the field `POLYSIZE` (as in *"Polynomial size"*).
+<p align="center"><kbd><img src="https://github.com/user-attachments/assets/b6f048fa-d7e6-4256-88c2-32dea75afaf5" width="600px"></kbd></p>&nbsp;
 
 2. The entire 32-bit value located at the address `0x50023008`
 is called the `CR` register (as in *"Control Register"*).
 The reference manual states that this register has an offset of `0x08`.
+<p align="center"><kbd><img src="https://github.com/user-attachments/assets/e68731c8-51e2-4be1-a7b2-ed6380a8d79e" width="600px"></kbd></p>
 
 3. The `CR` register is part of the peripheral
 called `CRC` (as in *"Cyclic Redundancy Check"*).
 The reference manual states that this peripheral
 can be found starting at address `0x50023000`.
+<p align="center"><kbd><img src="https://github.com/user-attachments/assets/ffe4a2bd-c52b-46c1-840e-bac38a7f195e" width="600px"></kbd></p>&nbsp;
 
 Therefore `0x50023000 + 0x08 = 0x50023008`.
 
@@ -141,9 +143,10 @@ and assign them names
 so that they can be found easily within the reference manual.
 
 Luckily,
-this has already been done through a standard called CMSIS
+this has already been done for us through a standard called CMSIS
 where ST (the company that made the STM32H533RET6)
 will provide a device header that'll have all of these definitions.
+[:link:](https://github.com/STMicroelectronics/cmsis-device-h5/blob/5273b8f134ba65f5b8174c4141b711b5c0d295b2/Include/stm32h533xx.h#L233C1-L245C15)
 
 ```c
 #define PERIPH_BASE_S     (0x50000000UL) /*!< Peripheral secure base address */
@@ -341,7 +344,7 @@ this really doesn't matter most of the time,
 but that's also why I said *blanket statement*.
 It's hard to verify when it _**does matter**_ versus when it actually _**doesn't**_.
 If we just had a solution to ensure that RMWs are always done "The Right Way",
-then this problem entirely goes away.
+then this problem goes away entirely.
 
 More importantly,
 whatever the solution may be,
@@ -375,9 +378,9 @@ CRC->CR =
 > Since we are moving away from doing explicit bitwise operations,
 > we might as well do an extra bitwise-`&` to ensure
 > that we won't accidentally clobber other fields
-> when `VALUE` is larger than the actual size of `FIELD`.
+> when `VALUE` is larger than the actual size of `PERIPHERAL_REGISTER_FIELD##_Msk`.
 
-The `CLEAR_AND_SET` macro is simple,
+The `CLEAR_AND_SET` macro is simple
 -- and so it has found itself home in many codebases --
 but unfortunately it still makes RMWs error-prone.
 
@@ -430,8 +433,9 @@ The C-preprocessor doesn't have a built-in way
 to apply a macro over a variable amount of terms,
 but there are several ways to nonetheless achieve the same effect.
 
-The implementation I'll be using is as described by [David Mazières](https://www.scs.stanford.edu/%7Edm/blog/va-opt.html)
+The implementation I'll be using is as described by David Mazières
 where we rely on `__VA_OPT__` to recursively invoke a macro.
+[:link:](https://www.scs.stanford.edu/%7Edm/blog/va-opt.html)
 
 ```c
 #define _PARENTHESES                     ()
@@ -520,16 +524,14 @@ that then gets passed onto every invocation of `FUNCTION`.
 This additional argument we'll call `SHARED`.
 
 ```c
-#define _PARENTHESES                             ()
-#define _EXPAND_0(...)                           _EXPAND_1(_EXPAND_1(_EXPAND_1(__VA_ARGS__)))
-#define _EXPAND_1(...)                           _EXPAND_2(_EXPAND_2(_EXPAND_2(__VA_ARGS__)))
-#define _EXPAND_2(...)                           __VA_ARGS__
-#define _MAP_APPLY(FUNCTION, SHARED, VALUE, ...) FUNCTION(SHARED, VALUE) __VA_OPT__(_MAP_APPLY_INDIRECT _PARENTHESES (FUNCTION, SHARED, __VA_ARGS__))
-#define _MAP_APPLY_INDIRECT()                    _MAP_APPLY
-#define _MAP(FUNCTION, SHARED, ...)              __VA_OPT__(_EXPAND_0(_MAP_APPLY(FUNCTION, SHARED, __VA_ARGS__)))
+#define _MAP_APPLY(FUNCTION, SHARED, VALUE, ...) \
+    FUNCTION(SHARED, VALUE) __VA_OPT__(_MAP_APPLY_INDIRECT _PARENTHESES (FUNCTION, SHARED, __VA_ARGS__))
+
+#define _MAP(FUNCTION, SHARED, ...) \
+    __VA_OPT__(_EXPAND_0(_MAP_APPLY(FUNCTION, SHARED, __VA_ARGS__)))
 ```
 
-Here's it is in action.
+Here's how it might be used.
 [:link:](https://godbolt.org/z/ranrxbEjf)
 
 ```c
@@ -555,13 +557,8 @@ to have `_MAP` apply `FUNCTION` on two arguments at a time
 rather than on each one individually.
 
 ```c
-#define _PARENTHESES                                     ()
-#define _EXPAND_0(...)                                   _EXPAND_1(_EXPAND_1(_EXPAND_1(__VA_ARGS__)))
-#define _EXPAND_1(...)                                   _EXPAND_2(_EXPAND_2(_EXPAND_2(__VA_ARGS__)))
-#define _EXPAND_2(...)                                   __VA_ARGS__
-#define _MAP_APPLY(FUNCTION, SHARED, FIRST, SECOND, ...) FUNCTION(SHARED, FIRST, SECOND) __VA_OPT__(_MAP_APPLY_INDIRECT _PARENTHESES (FUNCTION, SHARED, __VA_ARGS__))
-#define _MAP_APPLY_INDIRECT()                            _MAP_APPLY
-#define _MAP(FUNCTION, SHARED, ...)                      __VA_OPT__(_EXPAND_0(_MAP_APPLY(FUNCTION, SHARED, __VA_ARGS__)))
+#define _MAP_APPLY(FUNCTION, SHARED, FIRST, SECOND, ...) \
+    FUNCTION(SHARED, FIRST, SECOND) __VA_OPT__(_MAP_APPLY_INDIRECT _PARENTHESES (FUNCTION, SHARED, __VA_ARGS__))
 ```
 
 Here it is in the works.
@@ -594,7 +591,7 @@ Let's now see why we needed these modifications of `_MAP`.
 # Using `_MAP`.
 
 With our modified definition of `_MAP`,
-we can now create a bitmask
+we can now create bitmasks
 and shift values into position easily.
 [:link:](https://godbolt.org/z/9nqTWdqxK)
 
@@ -754,8 +751,8 @@ to be expanded before concatenation.
 # Removing Peripheral Suffixes.
 
 The issue with how `CMSIS_SET` is defined right now is that
-the `PERIPHERAL##_##REGISTER##_Pos` macro (and likewise for `..._Msk`)
-is not always defined for a given `PERIPHERAL`.
+the `PERIPHERAL##_##REGISTER##_Pos`/`_Msk` macros
+are not always defined for a given `PERIPHERAL`.
 
 Consider the following example:
 
@@ -859,7 +856,7 @@ My favorite part of this trick is that
 if the suffix-less version of `PERIPHERAL` is not defined
 (because there isn't a suffix anyways)
 then `CONCAT(PERIPHERAL##_, REGISTER)`
-will be idential to `PERIPHERAL##_##REGISTER`.
+will be identical to `PERIPHERAL##_##REGISTER`.
 
 This means that our earlier example with `CRC->CR` still works,
 and extending the `CMSIS_SET` macro to work
@@ -888,9 +885,19 @@ with the other suffixed peripherals is just as easy as making another macro.
 #define SDMMC2_ SDMMC_
 
 // ...
+
+#define UART1 USART_
+#define UART2 USART_
+#define UART3 USART_
+#define UART4 USART_
+#define UART5 USART_
+
+// ...
 ```
 
-
+> [!NOTE]
+> The CMSIS device header might use the `USART_` prefix instead of `UART_`,
+> so this macro patch can be used for more than just "dropping the suffix".
 
 
 
@@ -914,6 +921,8 @@ the field `CKERPSEL` is a typo of `CKPERSEL`.
 #define RCC_CCIPR5_CKERPSEL_1   (0x2UL << RCC_CCIPR5_CKERPSEL_Pos)     /*!< 0x80000000 */
 ```
 
+<p align="center"><kbd><img src="https://github.com/user-attachments/assets/0cf87e1f-e5be-4537-8dad-432cfb37abc2" width="600px"></kbd></p>&nbsp;
+
 Thus we end up having to use this misspelled macro unless we make a macro to fix it.
 
 ```c
@@ -922,7 +931,7 @@ Thus we end up having to use this misspelled macro unless we make a macro to fix
 ```
 
 While this isn't horrible,
-we can actually use the same strategy of appending an underscore to `FIELD`
+we can actually use the same strategy of appending an underscore to `PERIPHERAL_REGISTER##_##FIELD`
 and see if it expands to something else,
 similiar to what we did with `PERIPHERAL`.
 
@@ -932,7 +941,7 @@ similiar to what we did with `PERIPHERAL`.
 
 To use the macro patch,
 we just need to update `_CLEAR_BITS` and `_SET_BITS`.
-[:link:](https://godbolt.org/z/EbjMxvvMY)
+[:link:](https://godbolt.org/z/bdd4MYKef)
 
 ```c
 #define _CLEAR_BITS(PERIPHERAL_REGISTER, FIELD, VALUE) \
@@ -959,10 +968,10 @@ but nonetheless makes working with `CMSIS_SET` more adaptable.
 # Patching Registers.
 
 Sometimes the `REGISTER` in the `_Pos`/`_Msk` macros
-do not match up with the struct-members defining grouping the peripheral.
+do not match up with what can be found in the peripheral's struct definition.
 
 For instance,
-the CMSIS device header can define `DMA_SxPAR_PA`,
+the CMSIS device header can define `DMA_SxPAR_PA`
 which will imply a peripheral of `DMA`,
 a register of `SxPAR`,
 and a field of `PA`.
@@ -970,7 +979,7 @@ However,
 the actual peripheral will be something like `DMA2_Stream3`
 and the actual register is not `SxPAR` but rather `PAR`.
 
-```
+```c
 /******************  Bit definition for DMA_SxPAR register  ********************/
 #define DMA_SxPAR_PA_Pos         (0U)
 #define DMA_SxPAR_PA_Msk         (0xFFFFFFFFUL << DMA_SxPAR_PA_Pos)            /*!< 0xFFFFFFFF */
@@ -1014,7 +1023,7 @@ typedef struct
 ```
 
 So the first thing we need to do is
-make a mapping to go from `DMA{x}_Stream{y}` to just `DMA_`,
+make a mapping to go from `DMA{x}_Stream{y}` to just `DMA_`
 in the exact same procedure we did to remove the suffix of peripheral names.
 
 ```c
@@ -1046,7 +1055,7 @@ but `DMA_Stream_TypeDef` has the member `PAR` and not `SxPAR`.
 Fortunately,
 we can apply the same underscore trick again
 but for `PERIPHERAL_REGISTER` this time.
-[:link:](https://godbolt.org/z/oxeYx4ssE)
+[:link:](https://godbolt.org/z/11o5YenvY)
 
 ```c
 #define _CLEAR_BITS(PERIPHERAL_REGISTER, FIELD, VALUE) \
@@ -1056,20 +1065,19 @@ but for `PERIPHERAL_REGISTER` this time.
     | (((VALUE) << CONCAT(CONCAT(PERIPHERAL_REGISTER##_, FIELD##_), Pos)) \
                  & CONCAT(CONCAT(PERIPHERAL_REGISTER##_, FIELD##_), Msk))
 
-CMSIS_SET(DMA2_Stream3, SxPAR, CKPERSEL, 0b01); // Error! No member `PAR` in `DMA_Stream_TypeDef`!
+CMSIS_SET(DMA2_Stream3, SxPAR, CKPERSEL, 0b01); // Error! No member `SxPAR` in `DMA_Stream_TypeDef`!
 
 #define DMA_PAR_ DMA_SxPAR_
 
 CMSIS_SET(DMA2_Stream3, PAR, CKPERSEL, 0b01); // Ok!
 ```
 
-It'd be better if could map `PAR` to `SxPAR`
-instead of the other way around,
+It'd be better if we could map `SxPAR` to `PAR`
+instead of the other way around
 since `SxPAR` is what appears in the reference manual,
 but I don't think there's a good solution to
-somehow determining that the `PAR` token is being used as the member of `DMA_Stream_TypeDef`
-and that it should be remapped to `SxPAR`.
-
+somehow determining that the `SxPAR` token is being used as the member of `DMA_Stream_TypeDef`
+and that it should be remapped to `PAR`.
 Regardless,
 I rarely encounter this issue,
 so I think this is a fine solution.
@@ -1113,11 +1121,9 @@ we have reached this point in our macro set.
 We now have `CMSIS_SET`,
 which hopefully I've shown to be very powerful in doing RMWs conveniently and bug-free.
 
-However,
-there are still some edge-cases that we can't do a macro patch for.
-
-One example is when a struct-member is an array,
-like the register `AFR` of the `GPIO` peripheral.
+Except there is one edge-case that we can't do a macro patch for,
+and it's when a struct-member is an array,
+like `AFR` in `GPIO_TypeDef`.
 
 ```c
 /**
@@ -1143,7 +1149,7 @@ typedef struct
 The reason why it's an array is because there's a high and low part,
 to which the reference manual calls it `AFRH` and `AFRL` respectively.
 
-Now as to _**why**_ make it an array at all is beyond me;
+Now as to _**why make it an array at all**_ is beyond me;
 the ST people were probably trying to be clever here,
 but this array usage is quite inconsistent.
 If they actually wanted to be smart,
@@ -1153,7 +1159,7 @@ The only way around this is to actually provide both the struct-member
 and the `PERIPHERAL_REGISTER` explicitly,
 so what we'll do is define `CMSIS_WRITE` that does this
 and make `CMSIS_SET` use `CMSIS_WRITE` under the hood.
-[:link:](https://godbolt.org/z/3zTsnGW4G)
+[:link:](https://godbolt.org/z/P8rK1eT5a)
 
 ```c
 #define CMSIS_WRITE(PERIPHERAL_REGISTER, VARIABLE, ...)                       \
@@ -1164,25 +1170,38 @@ and make `CMSIS_SET` use `CMSIS_WRITE` under the hood.
 #define CMSIS_SET(PERIPHERAL, REGISTER, ...) \
     CMSIS_WRITE(CONCAT(PERIPHERAL##_, REGISTER), PERIPHERAL->REGISTER, __VA_ARGS__)
 
-CMSIS_SET
-(
+CMSIS_SET(
     GPIOD , AFRH, // Error! No member `AFRH` in `GPIO_TypeDef`!
     AFSEL8, 7   ,
     AFSEL9, 7   ,
 );
 
-CMSIS_WRITE
-(
+CMSIS_WRITE(
     GPIO_AFRH, GPIOD->AFR[1], // Ok!
     AFSEL8   , 7            ,
     AFSEL9   , 7            ,
 );
 ```
 
-Perhaps `CMSIS_WRITE` could end up being easily confused with `CMSIS_SET`,
-but I remember the difference between the two well
-because I use the shorter, more terse `CMSIS_SET` quite often
-and the longer, more verbose `CMSIS_WRITE` very rarely.
+This opens us to the vulnerability of loading and storing to the wrong register
+(although at least the source and destination will be the same).
+
+```c
+CMSIS_WRITE(
+    GPIO_AFRH, CRC->CR, // Hmm...
+    AFSEL8   , 7      ,
+    AFSEL9   , 7      ,
+);
+```
+
+But I've found `CMSIS_SET` to be so applicable that `CMSIS_WRITE` is rarely ever used in my codebase,
+so this being a potential bug is still quite slim.
+
+> [!NOTE]
+> Perhaps `CMSIS_WRITE` could end up being easily confused with `CMSIS_SET`,
+> but I remember the difference between the two well
+> because I use the shorter, more terse `CMSIS_SET` quite often
+> and the longer, more verbose `CMSIS_WRITE` very rarely.
 
 
 
@@ -1192,7 +1211,7 @@ and the longer, more verbose `CMSIS_WRITE` very rarely.
 
 To complement `CMSIS_WRITE` and `CMSIS_SET`,
 we can also define `CMSIS_READ` and `CMSIS_GET` to just read a register
-without doing any modifications or writes.
+without doing any writes.
 
 ```c
 #define CMSIS_READ(PERIPHERAL_REGISTER, VARIABLE, FIELD)         \
@@ -1204,7 +1223,7 @@ without doing any modifications or writes.
 ```
 
 How these macros work is nothing really new.
-[:link:](https://godbolt.org/z/9dxPfMfM7)
+[:link:](https://godbolt.org/z/4oxGqMhd5)
 
 ```c
 if (CMSIS_GET(USART3, ISR, RXNE))
@@ -1212,7 +1231,7 @@ if (CMSIS_GET(USART3, ISR, RXNE))
     // ...
 }
 
-while (!CMSIS_GET(UART1, ISR, TXE));
+while (!CMSIS_READ(USART_ISR, USART1->ISR, TXE));
 ```
 ```c
 if (((u32) (((USART3->ISR) & USART_ISR_RXNE_Msk) >> USART_ISR_RXNE_Pos)))
@@ -1220,14 +1239,13 @@ if (((u32) (((USART3->ISR) & USART_ISR_RXNE_Msk) >> USART_ISR_RXNE_Pos)))
     // ...
 }
 
-while (!((u32) (((UART1->ISR) & UART_ISR_TXE_Msk) >> UART_ISR_TXE_Pos)));
+while (!((u32) (((USART1->ISR) & USART_ISR_TXE_Msk) >> USART_ISR_TXE_Pos)));
 ```
 
 I've also occasionally had the need to read from the same register multiple times for different fields,
 but to ensure I only read the register once,
 I'd store it in a temporary variable.
-
-For this scenario,
+So for this scenario,
 we can define `CMSIS_GET_FROM`
 which is identical to `CMSIS_GET` but instead of reading from `PERIPHERAL->REGISTER`,
 we allow for it to be from anything.
@@ -1246,7 +1264,7 @@ else if (CMSIS_GET_FROM(status_snapshot, SDMMC, STA, BUSYD0))
 {
     // ...
 }
-else if (CMSIS_GET_FROM(status_snapshot, SDMMC, STA, DPSMACT)) // @/`Sending STOP_TRANSMISSION`.
+else if (CMSIS_GET_FROM(status_snapshot, SDMMC, STA, DPSMACT))
 {
     // ...
 }
@@ -1287,14 +1305,18 @@ so what's the catch?
 Perhaps bad compiler error messages;
 check out this output from `arm-none-eabi-gcc` when there's a typo of a register field name.
 
-This is mostly coming from GCC trying to explain every expansion step in `_MAP`,
+<p align="center"><kbd><img src="https://github.com/user-attachments/assets/d22be561-b23c-455c-a8df-5e2e339e35e4" width="600px"></kbd></p>&nbsp;
+
+This is mostly coming from GCC trying to explain every single expansion step in `_MAP`,
 but unfortunately it's more noise than signal.
 
 The solution that I've come to accept is to use
 the `-fcompare-debug-second` flag to make GCC stop emitting notes;
 this makes only the actual error itself be shown.
 
-The `-fcompare-debug-second` removes every other notes too,
+<p align="center"><kbd><img src="https://github.com/user-attachments/assets/a16c487e-6b72-419f-a5f0-4b6fd2d3de74" width="600px"></kbd></p>&nbsp;
+
+The `-fcompare-debug-second` removes every other instance of notes too,
 so this means `#pragma message` will also be supressed.
 
 A better solution would be GCC having an option to limit the amount of notes emitted,
@@ -1302,7 +1324,7 @@ but no such thing exists as of writing.
 
 Furthermore, `-fcompare-debug-second` is only for GCC;
 I have never used any other compiler,
-so I wouldn't know the magic incantation needed to improve error messages.
+so I wouldn't know the magic incantation needed to improve the error messages.
 
 
 
@@ -1346,7 +1368,7 @@ here is the final set of macros that we've built up to.
 #define CMSIS_GET_FROM(VARIABLE, PERIPHERAL, REGISTER, FIELD) CMSIS_READ (CONCAT(PERIPHERAL##_, REGISTER), VARIABLE            , FIELD      )
 ```
 
-Perhaps the STM32 community will take note and start using these macros.
+Perhaps the STM32 community will take note and start using these.
 
-Regardless,
+But in any case,
 I've found these macros to be indispensible for my bare-metal programming.
