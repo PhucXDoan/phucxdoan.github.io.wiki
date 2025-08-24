@@ -49,6 +49,8 @@ CMSIS_SET(
 );
 ```
 
+[Here is a bigger example of the `CMSIS_SET` macro being used.](https://gist.github.com/PhucXDoan/414f862b7a2f446acf2ebaafabf6d8d7)
+
 The full glory of macro definitions are as so:
 
 ```c
